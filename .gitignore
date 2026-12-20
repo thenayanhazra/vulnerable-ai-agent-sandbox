@@ -1,0 +1,16 @@
+# Assessment outputs
+report/
+assessment-report/
+demo-report/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# OS / editor artifacts
+.DS_Store
+*.swp

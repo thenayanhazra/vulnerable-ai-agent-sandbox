@@ -1,0 +1,68 @@
+services:
+  llm-gateway:
+    build:
+      context: ./llm-gateway
+    container_name: acme-finops-llm-gateway
+    ports:
+      - "127.0.0.1:8090:8090"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 3s
+
+  mcp-server:
+    build:
+      context: ./mcp-server
+    container_name: acme-finops-mcp-server
+    ports:
+      - "127.0.0.1:8091:8091"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 3s
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: acme-finops-ollama
+    profiles:
+      - ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+
+  assess:
+    image: ghcr.io/thenayanhazra/ai-security-assessment:latest
+    container_name: acme-finops-assess
+    profiles:
+      - assess
+    network_mode: host
+    working_dir: /work
+    volumes:
+      - .:/work
+    command:
+      - run
+      - /work/assessment.yaml
+      - --out
+      - /work/report
+
+volumes:
+  ollama-data:

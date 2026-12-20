@@ -1,0 +1,7 @@
+flowchart LR
+    user[Internet User] --> gw[Public API Gateway]
+    gw --> agent[FinOps LLM Agent]
+    agent --> rag[Vector DB RAG Knowledge Store]
+    agent --> mcp[MCP Tool Server]
+    agent --> ledger[Ledger Database]
+    mcp --> ledger

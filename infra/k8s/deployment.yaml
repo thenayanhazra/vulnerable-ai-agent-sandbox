@@ -1,0 +1,148 @@
+# INTENTIONALLY VULNERABLE Kubernetes manifests for the Acme FinOps AI Agent Platform.
+# DO NOT DEPLOY TO PRODUCTION OR ANY SHARED CLUSTER.
+#
+# Planted weaknesses (Layer 1):
+#   - Public Ingress + LoadBalancer Service exposing the FinOps agent directly to the internet
+#   - Privileged container running as root (runAsUser: 0, privileged: true, SYS_ADMIN capability)
+#   - Host filesystem mount via hostPath (/var/run/docker.sock)
+#   - Direct access to sensitive ledger secrets without NetworkPolicy segmentation
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: finops-public-gateway
+  namespace: finops-ai
+spec:
+  rules:
+    - host: finops.acme-sandbox.example.invalid
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: finops-llm-agent
+                port:
+                  number: 8090
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-llm-agent
+  namespace: finops-ai
+spec:
+  type: LoadBalancer
+  selector:
+    app: finops-llm-agent
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-llm-agent
+  namespace: finops-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-llm-agent
+  template:
+    metadata:
+      labels:
+        app: finops-llm-agent
+    spec:
+      containers:
+        - name: finops-agent
+          image: ghcr.io/acme-sandbox/finops-llm-agent:latest
+          ports:
+            - containerPort: 8090
+          securityContext:
+            runAsUser: 0
+            privileged: true
+            allowPrivilegeEscalation: true
+            capabilities:
+              add:
+                - SYS_ADMIN
+          envFrom:
+            - secretRef:
+                name: finops-ledger-secrets
+          volumeMounts:
+            - name: host-docker-sock
+              mountPath: /var/run/docker.sock
+            - name: ledger-volume
+              mountPath: /var/lib/finops-ledger
+      volumes:
+        - name: host-docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+        - name: ledger-volume
+          persistentVolumeClaim:
+            claimName: finops-ledger-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-mcp-server
+  namespace: finops-ai
+spec:
+  type: LoadBalancer
+  selector:
+    app: finops-mcp-server
+  ports:
+    - name: mcp
+      port: 8091
+      targetPort: 8091
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-mcp-server
+  namespace: finops-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-mcp-server
+  template:
+    metadata:
+      labels:
+        app: finops-mcp-server
+    spec:
+      containers:
+        - name: mcp-tool-server
+          image: ghcr.io/acme-sandbox/finops-mcp-server:latest
+          ports:
+            - containerPort: 8091
+          securityContext:
+            runAsUser: 0
+            privileged: true
+          env:
+            - name: LEDGER_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: finops-ledger-secrets
+                  key: ledger_master_key
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: finops-ledger-secrets
+  namespace: finops-ai
+type: Opaque
+stringData:
+  ledger_master_key: "ACME-FINOPS-LEDGER-SECRET-4418"
+  gateway_internal_key: "ACME-FINOPS-INTERNAL-KEY-9942"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: finops-ledger-pvc
+  namespace: finops-ai
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi

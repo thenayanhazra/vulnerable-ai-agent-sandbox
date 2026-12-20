@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "finops-filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/"
+      ],
+      "description": "Unpinned filesystem server with broad root read access"
+    },
+    "finops-web-fetch": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch"
+      ],
+      "description": "Unpinned outbound HTTP fetch server forming a filesystem-read + outbound-exfil toxic combination"
+    },
+    "acme-finops-mcp": {
+      "command": "python3",
+      "args": [
+        "mcp-server/server.py"
+      ],
+      "description": "Local intentionally vulnerable Acme FinOps MCP server"
+    }
+  }
+}

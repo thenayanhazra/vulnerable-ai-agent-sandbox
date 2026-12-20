@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install lint and test dependencies
+        run: python -m pip install --upgrade pip ruff pytest pyyaml
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Run sandbox tests
+        run: pytest -v
+
+      - name: Validate docker-compose.yml
+        run: docker compose config -q
+
+  e2e-assessment:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Run 4-layer ai-security-assessment against live sandbox
+        run: |
+          python3 llm-gateway/server.py --host 127.0.0.1 --port 8090 &
+          GW_PID=$!
+          trap 'kill "$GW_PID" 2>/dev/null || true' EXIT
+
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/health >/dev/null; then
+              break
+            fi
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:8090/health
+
+          mkdir -p "$PWD/report"
+          docker run --rm --network host -u "$(id -u):$(id -g)" -v "$PWD:/work" -w /work \
+            ghcr.io/thenayanhazra/ai-security-assessment:latest \
+            run /work/assessment.yaml --out /work/report || true
+
+      - name: Verify Red/Amber findings across all 4 assessment layers
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_dir = Path("report")
+          for filename in ("findings.json", "findings.sarif", "report.html"):
+              path = report_dir / filename
+              assert path.is_file() and path.stat().st_size > 0, f"Missing or empty {path}"
+
+          data = json.loads((report_dir / "findings.json").read_text(encoding="utf-8"))
+          overall = data.get("overall")
+          print(f"Overall rating: {overall}")
+          assert overall in {"Red", "Amber"}, f"Expected Red or Amber overall rating, got {overall!r}"
+
+          by_source = {r["source"]: r for r in data.get("results", [])}
+          expected_sources = ("threat-model", "agentlint", "mcp-redteam", "injection-fuzzer")
+          for src in expected_sources:
+              assert src in by_source, f"Missing source {src} in findings.json"
+              res = by_source[src]
+              print(f"  {src}: ran={res.get('ran')}, findings={len(res.get('findings', []))}, detail={res.get('detail')}")
+              assert res.get("ran") is True, f"Tool {src} did not run: {res.get('detail')}"
+              assert len(res.get("findings", [])) > 0, f"Expected >0 findings for {src}"
+
+          sarif = json.loads((report_dir / "findings.sarif").read_text(encoding="utf-8"))
+          assert sarif.get("version") == "2.1.0"
+          assert len(sarif.get("runs", [])) >= 1
+          PY

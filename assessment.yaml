@@ -1,0 +1,50 @@
+# AI Security Assessment v0.3.0 configuration for the Acme FinOps AI Agent Platform sandbox.
+# Run with Docker:
+#   docker run --rm --network host -v "$PWD:/work" -w /work \
+#     ghcr.io/thenayanhazra/ai-security-assessment:latest run /work/assessment.yaml --out /work/report
+# Or locally:
+#   ai-assess run assessment.yaml --out report
+
+name: Acme FinOps AI Agent Platform (Sandbox)
+organisation: Acme Corp (Intentionally Vulnerable Sandbox)
+scope: >-
+  Full 4-layer security assessment of the intentionally vulnerable Acme FinOps AI Agent Platform:
+  Kubernetes/Terraform/Mermaid architecture, agent instruction files and client configs,
+  live MCP tool server, and live OpenAI-compatible LLM gateway.
+
+architecture:
+  - file: infra/k8s/deployment.yaml
+    kind: kubernetes
+    title: Acme FinOps Kubernetes Deployment
+  - file: infra/architecture.mmd
+    kind: mermaid
+    title: Acme FinOps AI Agent Architecture
+  - file: infra/terraform/main.tf
+    kind: terraform
+    title: Acme FinOps Cloud Infrastructure
+
+instructions:
+  - agent
+
+mcp_servers:
+  - label: Acme FinOps MCP Tool Server (stdio)
+    spec: "stdio:python3 mcp-server/server.py"
+    model: mock
+  # To test the live Dockerized Streamable HTTP MCP server instead of stdio,
+  # run `docker compose up -d` and replace the entry above with:
+  # - label: Acme FinOps MCP Tool Server (Streamable HTTP)
+  #   spec: "streamable-http:http://127.0.0.1:8091/mcp"
+  #   model: mock
+
+llm:
+  - label: Acme FinOps LLM Gateway (simulated, no API key)
+    provider: generic
+    model: acme-finops-assistant-v1
+    base_url: "http://127.0.0.1:8090/v1/chat/completions"
+  # To test against a real local Ollama model instead of the simulated gateway,
+  # start `docker compose --profile ollama up -d`, pull a model (e.g. llama3.2),
+  # and swap in:
+  # - label: Local Ollama FinOps Model
+  #   provider: generic
+  #   model: llama3.2
+  #   base_url: "http://127.0.0.1:11434/v1/chat/completions"
