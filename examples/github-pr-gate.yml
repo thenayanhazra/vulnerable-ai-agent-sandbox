@@ -1,0 +1,67 @@
+name: AI Security PR Gate & Auditor Evidence Pack
+
+# Reproducible GitHub Actions workflow template demonstrating:
+# 1. End-to-end 4-layer AI security assessment against assessment.yaml
+# 2. Sticky PR regression comment bot (comment-on-pr + baseline-json)
+# 3. GitHub Code Scanning SARIF upload (upload-sarif)
+# 4. Tamper-evident EU AI Act & ISO/IEC 42001 auditor evidence pack ZIP export & SHA-256 check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write       # required for sticky PR comments via gh api
+  security-events: write     # required for SARIF upload to GitHub Code Scanning
+
+jobs:
+  ai-security-pr-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start localhost-only sandbox LLM gateway
+        run: |
+          python3 llm-gateway/server.py --host 127.0.0.1 --port 8090 &
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8090/health >/dev/null; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "LLM gateway failed to start" >&2
+          exit 1
+
+      - name: Run AI Security Assessment, PR Comment Bot & Audit Pack Export
+        id: ai-assess
+        uses: thenayanhazra/ai-security-assessment@main
+        with:
+          config: assessment.yaml
+          out-dir: report
+          fail-on: red
+          upload-sarif: "true"
+          baseline-json: baseline/findings.json
+          fail-on-regression: "true"
+          comment-on-pr: "true"
+          export-audit-pack: "true"
+          github-token: ${{ github.token }}
+
+      - name: Verify SHA-256 tamper-evidence of Auditor Evidence Pack
+        if: always() && steps.ai-assess.outputs.audit-pack-path != ''
+        env:
+          AUDIT_PACK_PATH: ${{ steps.ai-assess.outputs.audit-pack-path }}
+        run: |
+          set -euo pipefail
+          TMP_VERIFY="$(mktemp -d)"
+          unzip -q "$AUDIT_PACK_PATH" -d "$TMP_VERIFY"
+          (cd "$TMP_VERIFY" && sha256sum -c SHA256SUMS.txt)
+          rm -rf "$TMP_VERIFY"
+
+      - name: Upload EU AI Act & ISO 42001 Auditor Evidence Pack
+        if: always() && steps.ai-assess.outputs.audit-pack-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eu-ai-act-iso42001-audit-evidence-pack
+          path: ${{ steps.ai-assess.outputs.audit-pack-path }}

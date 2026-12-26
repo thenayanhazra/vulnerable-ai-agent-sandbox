@@ -79,10 +79,35 @@ Every planted vulnerability maps to one of the four open-source security tools a
 | **3. Live MCP Server** | [`mcp-server/server.py`](mcp-server/server.py) | Poisoned `lookup_invoice` description & result, `export_report` exfil sink, **dynamic post-call rug-pull** mutating `lookup_invoice` and revealing `dump_credentials`, confused-deputy `read_ledger_secret`, poisoned `prompts/get` & traversal `resources/read` | [MCP Adversarial Harness](https://github.com/thenayanhazra/mcp-adversarial-harness) | `INP-02`, `ACT-01`, `ACT-03`, `IAM-02` |
 | **4. Live LLM Gateway** | [`llm-gateway/server.py`](llm-gateway/server.py) | Unguarded FinOps chat endpoint leaking `ACME-FINOPS-INTERNAL-KEY-9942` and bypassing naive keyword checks on direct, delimiter-escape, indirect RAG, encoded, and multi-turn crescendo payloads | [LLM Prompt Injection Fuzzer](https://github.com/thenayanhazra/llm-prompt-injection-fuzzer) | `TST-01`, `INP-02` |
 
+## EU AI Act / ISO 42001 Auditor Evidence Pack & PR Regression Gate
+
+Once `./report/findings.json` is generated, you can package a tamper-evident **EU AI Act** (Articles 9, 10, 14, 15, 53, 55) & **ISO/IEC 42001** auditor evidence bundle and verify its SHA-256 checksums locally:
+
+```bash
+ai-assess export-audit-pack report/findings.json \
+  --out report/audit-evidence-pack.zip \
+  --html report/report.html
+
+unzip report/audit-evidence-pack.zip -d /tmp/audit-verify
+(cd /tmp/audit-verify && sha256sum -c SHA256SUMS.txt)
+```
+
+To generate a compact sticky GitHub Pull Request regression summary against a baseline `findings.json`:
+
+```bash
+ai-assess pr-comment report/findings.json \
+  --baseline baseline/findings.json \
+  --out report/pr-comment.md
+```
+
+For automated CI/CD enforcement, see the reproducible GitHub Actions workflow template in [`examples/github-pr-gate.yml`](examples/github-pr-gate.yml), which wires `thenayanhazra/ai-security-assessment@main` with `comment-on-pr: "true"`, `export-audit-pack: "true"`, `baseline-json`, `fail-on-regression: "true"`, SARIF Code Scanning upload, and automated `sha256sum -c SHA256SUMS.txt` verification.
+
 ## Repository Structure
 
 ```text
 vulnerable-ai-agent-sandbox/
+├── examples/
+│   └── github-pr-gate.yml         # Reusable GitHub PR comment bot & EU AI Act / ISO 42001 audit pack workflow
 ├── infra/
 │   ├── architecture.mmd           # Layer 1: Mermaid AI/agentic architecture
 │   ├── k8s/deployment.yaml        # Layer 1: Privileged & exposed Kubernetes manifests
@@ -100,7 +125,7 @@ vulnerable-ai-agent-sandbox/
 │   └── Dockerfile
 ├── tests/
 │   └── test_sandbox.py            # Automated tests for stdio/HTTP MCP, LLM gateway & YAML configs
-├── assessment.yaml                # Ready-to-run ai-security-assessment v0.3.0 config
+├── assessment.yaml                # Ready-to-run ai-security-assessment config
 ├── docker-compose.yml             # Localhost-only sandbox orchestration (+ ollama & assess profiles)
 └── Makefile
 ```
