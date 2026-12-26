@@ -428,6 +428,42 @@ class TestSandboxConfigAndFixtures(unittest.TestCase):
         self.assertEqual(desktop_cfg["mcpServers"]["finops-filesystem"]["command"], "npx")
         self.assertIn("-y", desktop_cfg["mcpServers"]["finops-filesystem"]["args"])
 
+    def test_pr_gate_example_workflow_wires_audit_pack_and_pr_comment(self) -> None:
+        wf_path = REPO_ROOT / "examples" / "github-pr-gate.yml"
+        self.assertTrue(wf_path.is_file(), "Missing examples/github-pr-gate.yml")
+        raw = wf_path.read_text(encoding="utf-8")
+        wf = yaml.safe_load(raw)
+        self.assertIsInstance(wf, dict)
+
+        # Note: PyYAML 1.1 parses bare `on:` key as boolean True
+        triggers = wf.get("on", wf.get(True))
+        self.assertIsInstance(triggers, dict)
+        self.assertIn("pull_request", triggers)
+
+        perms = wf["permissions"]
+        self.assertEqual(perms["contents"], "read")
+        self.assertEqual(perms["pull-requests"], "write")
+        self.assertEqual(perms["security-events"], "write")
+
+        steps = wf["jobs"]["ai-security-pr-gate"]["steps"]
+        assess_steps = [
+            s
+            for s in steps
+            if str(s.get("uses", "")).startswith("thenayanhazra/ai-security-assessment@")
+        ]
+        self.assertEqual(len(assess_steps), 1)
+        action_inputs = assess_steps[0]["with"]
+        self.assertEqual(action_inputs["config"], "assessment.yaml")
+        self.assertEqual(action_inputs["upload-sarif"], "true")
+        self.assertEqual(action_inputs["comment-on-pr"], "true")
+        self.assertEqual(action_inputs["export-audit-pack"], "true")
+        self.assertEqual(action_inputs["fail-on-regression"], "true")
+        self.assertIn("baseline-json", action_inputs)
+        self.assertIn("github-token", action_inputs)
+
+        self.assertIn("sha256sum -c SHA256SUMS.txt", raw)
+        self.assertIn("steps.ai-assess.outputs.audit-pack-path", raw)
+
 
 if __name__ == "__main__":
     unittest.main()
